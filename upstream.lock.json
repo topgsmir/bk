@@ -1,8 +1,8 @@
 {
   "repository": "https://github.com/AminMGMT/BackPack",
-  "commit": "9d58f8449ac04705b2b47f4869dc9f6db0e034af",
-  "version": "v1.9.0",
-  "distribution_version": "v1.12.1",
+  "commit": "2d254553cda2c52ac2b1add6ee82d0e49d6ceb3c",
+  "version": "v2.0.0",
+  "distribution_version": "v2.0.0",
   "addons_version": "v1.11.7",
-  "archive_sha256": "fca4b440337e81550663ffc05843f1abb7d28a68be7d288e31c1dd03b96a851a"
+  "archive_sha256": "c4fe88c6586f929232a5657ec4e5a579ef2d121499840448e19de855f5aa0b1d"
 }

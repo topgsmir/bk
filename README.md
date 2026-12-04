@@ -47,7 +47,9 @@ commands retain their meanings and config/service paths.
 
 ## Build and check
 
-Use Go 1.26.10 or newer, Git, and Make on Linux. Python 3 runs sync checks;
+BackPack core v2.0.0 changes the direct PCK wire and removes the old direct UDP/QUIC carriers. Upgrade direct PCK endpoints together and review the [upstream migration notes](https://github.com/AminMGMT/BackPack/releases/tag/v2.0.0) before updating existing direct tunnels.
+
+Use Go 1.26.11 or newer, Git, and Make on Linux. Python 3 runs sync checks;
 Node.js runs the core panel tests.
 
 ```sh

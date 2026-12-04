@@ -1,5 +1,11 @@
 # bk distribution
 
+## v2.0.0 — Sync BackPack v2.0.0 (2026-12-04)
+
+- Update the independent BackPack core to v2.0.0, including authenticated reverse transport negotiation and direct GRE.
+- Direct PCK now forwards ports using the upstream paqet engine. Upgrade both endpoints together and review the upstream migration notes. Legacy direct UDP/QUIC configurations require a carrier change on both ends.
+- Keep Package 2/3 and the existing signed bk bundle format. Release builds link the new direct PCK core statically.
+
 ## v1.12.1 — Service startup without a login environment (2026-10-26)
 
 - Resolve the component cache from the effective service account when both HOME and XDG_CACHE_HOME are absent. This fixes monitor and tunnel startup under systemd while preserving explicit cache settings and component integrity checks.

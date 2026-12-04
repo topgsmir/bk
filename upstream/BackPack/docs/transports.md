@@ -19,12 +19,6 @@ require a Backpack build that implements the managed Xray wrapper.
 
 ## Managed HTTPS carriers
 
-For paths that carry only short HTTPS exchanges, an experimental IP-only fixed
-TCP relay is available through `backpack short-https`. It retains stream offsets
-across fresh HTTPS requests rather than relying on one persistent connection.
-It has lower throughput and is separate from these managed helpers and their
-menus. See [Experimental Short HTTPS](short-https.md) for paired setup and limits.
-
 Use a build containing these changes on both machines. From its source checkout,
 `BP_BUILD_FROM_SOURCE=1 BP_HELPERS=naive,xray bash install.sh` builds that checkout
 and installs the pinned helpers. Without the source flag the installer prefers
@@ -100,7 +94,7 @@ certificate verification or select an unverified SNI as a purported fix.
 ### Naive HTTP/2
 
 Install with `BP_HELPERS=naive bash install.sh`. The pinned versions are
-NaiveProxy `v154.0.8037.49-4` and sing-box `v1.14.2`. On amd64, for example:
+NaiveProxy `v154.0.8037.49-5` and sing-box `v1.14.2`. On amd64, for example:
 
 ```toml
 # Iran; the ordinary [server] table still owns token, ports and pool tuning.
@@ -126,7 +120,7 @@ remote_addr = "127.0.0.1:3080"
 transport = "tcp"
 token = "REPLACE-WITH-A-RANDOM-SHARED-TOKEN"
 [client.naive]
-binary = "/usr/local/lib/backpack/helpers/naive/v154.0.8037.49-4-amd64/naive"
+binary = "/usr/local/lib/backpack/helpers/naive/v154.0.8037.49-5-amd64/naive"
 server = "tunnel.example.com:443"
 username = "REPLACE-WITH-A-PRIVATE-USERNAME"
 password = "REPLACE-WITH-A-RANDOM-PASSWORD"
@@ -135,6 +129,15 @@ password = "REPLACE-WITH-A-RANDOM-PASSWORD"
 
 Use a valid certificate for the outer hostname. This sing-box inbound does not
 include a complete website frontend or an active-probe camouflage guarantee.
+
+`connections` (outside side, optional) is how many HTTP/2 connections the Naive
+client spreads the tunnel over; unset is 4, `1` is a single connection. One
+HTTP/2 connection carries at most one flow-control window per round trip: on a
+70 ms path the tunnel moved 22 Mbit/s one way with one connection and 467 with
+four (1056 the other way). On a lossy path each connection is also its own TCP
+congestion window. The cost is that several connections to one host are
+something an observer can count; NaiveProxy names the option
+`insecure-concurrency` for that reason.
 
 ### XHTTP over TLS
 
@@ -173,6 +176,11 @@ path = "/REPLACE-WITH-A-RANDOM-PRIVATE-PATH"
 # ca_file = "/absolute/path/to/private-ca.pem"
 ```
 
+Each pooled reverse connection gets an HTTP/2 connection of its own (Xray's
+`xmux` with `maxConcurrency` 1), so the reverse pool size is the connection
+count; sharing one connection held the slower direction to about 560 Mbit/s on
+a 70 ms path where separate ones carried about 790.
+
 TLS verification remains enabled and HTTP/2 is selected. Optional `host` sets
 the HTTP host and must match on both sides; empty uses `server_name`. A CDN must
 support the selected XHTTP requests, response streaming, timeouts and origin
@@ -205,6 +213,12 @@ traffic can reach only that target. The REALITY unauthenticated cover behavior
 uses the explicitly configured cover endpoint. None of these carriers promises
 availability on every filtered network; validate your own Iran/outside route.
 
+All three carry the reverse engine over TCP, so on a path that loses packets
+their speed is TCP's: with CUBIC at 1% loss and 70 ms each connection holds
+about 2 Mbit/s, whatever the helper. More connections (Naive's `connections`,
+the reverse pool size) multiply it, and BBR — what **Optimize** sets on both
+servers — is the larger lever there.
+
 For XHTTP and Naive, certificate renewal is external. Valid changes to the
 certificate/key files or a configured CA file reload the tunnel without a TOML
 edit. Identical file rewrites do not restart it; missing files, invalid pairs,
@@ -230,31 +244,41 @@ given at the bottom of this page.
 
 | Transport | Family | Encrypted handshake | PROXY protocol | Needs | Setup guide |
 |-----------|--------|:--:|:--:|-------|---|
-| TCP | TCP | — | ✅ | — | [→](../tutorial/tcp.md) |
-| TCP Mux | TCP | — | ✅ | — | [→](../tutorial/tcp-mux.md) |
+| TCP | TCP | proof only¹ | ✅ | — | [→](../tutorial/tcp.md) |
+| TCP Mux | TCP | proof only¹ | ✅ | — | [→](../tutorial/tcp-mux.md) |
 | **TCP + Stealth** | TCP | ✅ (Noise) | ✅ | — | [→](../tutorial/tcp-stealth.md) |
 | **TCP + PCK** | TCP | ✅ (token key) | ✅ | Linux, root | [→](../tutorial/tcp-pck.md) |
-| UDP | UDP | — | — | UDP open | [→](../tutorial/udp.md) |
+| UDP | UDP | proof only¹ | — | UDP open | [→](../tutorial/udp.md) |
 | **UDP + KCP + FEC** | UDP | ✅ (token key) | ✅ | UDP open | [→](../tutorial/udp-kcp-fec.md) |
 | UDP + QUIC | UDP | ✅ (TLS 1.3, session-bound) | ✅ | UDP open | [→](../tutorial/udp-quic.md) |
-| WS | WebSocket | — | — | — | [→](../tutorial/websocket.md) |
-| WS Mux | WebSocket | — | ✅ | — | [→](../tutorial/websocket.md) |
+| WS | WebSocket | proof only¹ | — | — | [→](../tutorial/websocket.md) |
+| WS Mux | WebSocket | proof only¹ | ✅ | — | [→](../tutorial/websocket.md) |
 | WSS | WebSocket | ✅ (TLS) | — | certificate | [→](../tutorial/websocket-tls.md) |
 | WSS Mux | WebSocket | ✅ (TLS) | ✅ | certificate | [→](../tutorial/websocket-tls.md) |
 | **xDi (ICMP)** | Experimental | ✅ (token key) | ✅ | Linux, root, ICMP open | [→](../tutorial/xdi-icmp.md) |
 
 "Encrypted handshake" means the tunnel's own credential is protected on the
-wire. On the plain transports (TCP, TCP Mux, UDP, WS, WS Mux) the token is sent
-as-is, so use one of the encrypted transports on an untrusted path. It is not
-only the token: something on such a path can also stand in for the Iran server,
-and the Iran server is what tells the kharej side which address to dial for each
-connection — so the kharej machine would dial wherever it was told. TCP +
-Stealth, QUIC and the token-keyed transports (UDP + KCP + FEC, TCP + PCK, xDi)
-authenticate the server as well as the client: nothing without the token can
-complete their handshake or produce a packet the client accepts. WSS does too
-once the Iran server is up to date (see WSS below), except with Simple Token
-Auth, where a trusted TLS-terminating proxy in front (NGINX, usually) stands in
-for the server and neither end's proof is used.
+wire. ¹ Since v2.0.0 the plain transports (TCP, TCP Mux, UDP, WS, WS Mux) do not
+send the token either: both ends prove they hold it with a challenge and
+response, and every address the Iran server tells the kharej to dial is sealed
+with the session's key, so something on the path can neither learn the token,
+pose as either server, nor make the kharej dial somewhere the Iran server never
+named. What they still do not do is encrypt: the traffic itself is as readable
+on the path as before, so use one of the encrypted transports where that
+matters. TCP + Stealth, QUIC and the token-keyed transports (UDP + KCP + FEC,
+TCP + PCK, xDi) encrypt as well; WSS does too, except with Simple Token Auth,
+where a trusted TLS-terminating proxy in front (NGINX, usually) stands in for
+the server and neither end's proof is used.
+
+**Mixed versions.** A v2.0.0 end still makes a tunnel with a v1.9 end on the
+plain transports, using the old handshake (the log says so): upgrade the other
+server when you can. A new client against an old server takes two failed
+attempts, 8–16 seconds, to fall back. Once the two ends have connected the new
+way, the old handshake is refused for that tunnel from then on — remembered in
+`.<name>.peer` beside its config — so nothing on the path can push it back. A
+kharej made from a v2.0.0 Setup Link refuses it from the start
+(`peer_auth = "required"`). Clients older than v1.7.0 are no longer accepted.
+See [ADR 0006](adr/0006-plain-transports-prove-both-ends.md).
 
 QUIC binds the credential to its TLS session, as WSS does. The client does
 not verify the server's certificate — the tunnel trusts its token — so it does
@@ -492,4 +516,4 @@ UDP را می‌بندد ولی ICMP را نه) و *IP Spoofing* که مبدأ �
 
 ---
 
-*Last verified against Backpack v1.9.0.*
+*Last verified against Backpack v2.0.0.*
