@@ -89,6 +89,24 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Prepare core source for libpcap
+        run: make prepare
+
+      - name: Install the build toolchains
+        run: |
+          sudo apt-get update
+          # libc6-dev-armel-cross is only a Recommends of the cross compiler, and
+          # --no-install-recommends leaves it out: the compiler is there but has
+          # no C library to link against, and libpcap's configure stops with
+          # "C compiler cannot create executables" (every run since 2026-11-12).
+          sudo apt-get install -y --no-install-recommends flex bison gcc-arm-linux-gnueabi libc6-dev-armel-cross
+          ZIG_VERSION=0.17.0
+          curl -fsSL "https://ziglang.org/download/${ZIG_VERSION}/zig-x86_64-linux-${ZIG_VERSION}.tar.xz" -o /tmp/zig.tar.xz
+          sudo mkdir -p /opt/zig && sudo tar -xJf /tmp/zig.tar.xz -C /opt/zig --strip-components=1
+          echo "/opt/zig" >> "$GITHUB_PATH"
+
+      - uses: ./.github/actions/libpcap
+
       - name: Prepare configuration test fixtures
         run: sudo install -d -m 700 -o "$(id -un)" -g "$(id -gn)" /etc/bk
 

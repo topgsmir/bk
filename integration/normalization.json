@@ -1,4 +1,7 @@
 {
+  "README.md": ["Based on BackPack by Amin Mohammadi (AminMGMT)"],
+  "README_FA.md": ["Based on BackPack by Amin Mohammadi (AminMGMT)"],
+  "README_RU.md": ["Based on BackPack by Amin Mohammadi (AminMGMT)"],
   "internal/app/app.go": [
     "\"backpack-socks-v1:\""
   ],

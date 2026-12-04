@@ -16,22 +16,23 @@ import (
 func main() {
 	out := flag.String("o", "bk", "output bundle")
 	prepareOnly := flag.Bool("prepare-only", false, "prepare core source only")
+	release := flag.Bool("release", false, "build a static core with libpcap")
 	goos := flag.String("goos", "linux", "target operating system")
 	goarch := flag.String("goarch", runtime.GOARCH, "target architecture")
 	goarm := flag.String("goarm", "", "ARM variant")
 	flag.Parse()
-	if err := build(*out, *prepareOnly, *goos, *goarch, *goarm); err != nil {
+	if err := build(*out, *prepareOnly, *release, *goos, *goarch, *goarm); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
-func build(out string, prepareOnly bool, goos, goarch, goarm string) error {
+func build(out string, prepareOnly, release bool, goos, goarch, goarm string) error {
 	root, err := os.Getwd()
 	if err != nil {
 		return err
 	}
 	// Build tools must run on the host, even for a cross-compiled component.
-	host := append(os.Environ(), "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH)
+	host := append(os.Environ(), "CGO_ENABLED=0", "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH)
 	command := exec.Command("go", "run", "./tools/preparecore")
 	command.Env = host
 	command.Stdout = os.Stdout
@@ -74,6 +75,24 @@ func build(out string, prepareOnly bool, goos, goarch, goarm string) error {
 		command = exec.Command("go", args...)
 		command.Dir = dir
 		command.Env = targetEnv
+		if name == "bk-core" && release {
+			if goos != "linux" {
+				return fmt.Errorf("static libpcap release builds require Linux as the target")
+			}
+			arch := goarch
+			if goarch == "arm" {
+				arch = "armv" + goarm
+			}
+			command = exec.Command("bash", "scripts/build-linux.sh", arch, target)
+			command.Dir = dir
+			command.Env = append(host, "GOFLAGS=-buildvcs=false", "GOARM="+goarm)
+			if goarm != "" {
+				command.Env = append(command.Env, "VERSION_LDFLAGS=-X github.com/topgsmir/bk/internal/app.GOARM="+goarm)
+			}
+		} else if name == "bk-core" && os.Getenv("CGO_ENABLED") == "1" {
+			command.Args = append(command.Args[:2], append([]string{"-tags=netgo,osusergo"}, command.Args[2:]...)...)
+			command.Env = append(targetEnv, "CGO_ENABLED=1")
+		}
 		command.Stdout = os.Stdout
 		command.Stderr = os.Stderr
 		if err = command.Run(); err != nil {

@@ -9,7 +9,7 @@ limits).
 | Preset | For | Notes |
 |--------|-----|-------|
 | **Balance** | a small or shared VPS | Light on CPU and RAM. |
-| **Turbo** | most people (**recommended**) | **Byte-for-byte identical to the old "Best Performance"**, so upgrading changes nothing about an existing tunnel. |
+| **Turbo** | most people (**recommended**) | What the old "Best Performance" set, and an existing tunnel keeps the values its file has. Since v2.0.0 a new or re-tuned `tcp` / `ws` / `wss` tunnel (no mux) gets a pool of 16 instead of 8 (Aggressive 32 instead of 16): each user connection takes one, and 8 ran dry under a busy link (59% of 200 new connections a second got through, against all of them on 16). |
 | **Aggressive** | maximum gaming headroom | 32 MB socket buffers, 16 MB per mux stream. Noticeably more CPU. The KCP window deliberately stays at 2048 — with congestion control off, a deeper window *is* a deeper queue. |
 | **Throughput** | **bandwidth, not play** | Offered on the plain `kcp` transport only. |
 
@@ -36,6 +36,29 @@ what they are for, and on a TCP transport every knob it changes belongs to the
 kernel rather than to this process. Choosing it elsewhere is **refused with a
 message saying so**, rather than written to the config and quietly ignored.
 
+## On a direct PCK tunnel
+
+The same three names set the PCK engine's own parameters — KCP sessions, speed
+mode, windows, buffers and capture ring — instead of a queue and a socket
+buffer: Balance is 1 session, `fast`, 256/512-packet windows; Turbo 2, `fast2`,
+4096; Aggressive 4, `fast3`, 8192. The wizard and the panel show each with what
+it sets, and Edit moves a tunnel from one to another. Aggressive is for long,
+lossy routes and is slower than Turbo on a clean path. Turbo with `pck_conns = 4`
+carries more at 1-10% loss (about 13/15 Mbit/s against 9/8 at 10%, probe median
+550 ms against 900) and no more on a clean path, so it is worth setting on a
+lossy route only. The table, and the
+`pck_*` keys that override it, are in [Direct PCK](direct-pck.md#presets).
+
+## On a reverse PCK tunnel
+
+`TCP + PCK` takes the KCP numbers above like `kcp` and `xdi`, with one
+difference since v2.0.0: the send window a preset sets is the **ceiling** the
+tunnel works under, not what it sends. The tunnel moves the window with the
+path's queue, paces its output, and batches acknowledgements where the round
+trip is longer than the KCP tick, so `kcp_acknodelay` does not make a Turbo pck
+tunnel acknowledge every packet. None of it changes the wire, so the two ends
+need not run the same version. See [TCP + PCK](tcp-pck.md#on-a-busy-or-lossy-link).
+
 ## Changing it later
 
 **Edit → Change performance preset**, and apply the **same preset on both ends**.
@@ -61,7 +84,7 @@ pool، بافر سوکت، پنجره‌های دریافت و mux، و روی K
 
 **Balance** برای VPS کوچک یا اشتراکی · **Turbo** پیشنهادی برای اکثر آدم‌ها (دقیقاً
 همان چیزی که قبلاً «Best Performance» بود) · **Aggressive** حداکثر فضای تنفس برای
-بازی با مصرف CPU بیشتر · **Throughput** فقط روی ترنسپورت `kcp` و فقط برای
+بازی با مصرف CPU بیشتر (روی PCK مستقیم: برای مسیر طولانی و پرتلفات، و روی مسیر تمیز کندتر از Turbo) · **Throughput** فقط روی ترنسپورت `kcp` و فقط برای
 **پهنای باند، نه بازی**.
 
 **دربارهٔ Throughput:** سه پریست دیگر همه پروفایل *بازی* هستند و پهنای باند خرج
@@ -83,4 +106,4 @@ Turbo یا Aggressive، برای انتقال فایل Throughput. انتخاب�
 
 ---
 
-*Last verified against Backpack v1.9.0.*
+*Last verified against Backpack v2.0.0.*

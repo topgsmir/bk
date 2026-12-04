@@ -20,8 +20,8 @@ check: prepare
 	@if command -v node >/dev/null; then node --test .build/core/internal/webui/paneltest/*.test.js; else echo 'Node tests require Node.js; run them before publishing.'; fi
 release-linux:
 	mkdir -p dist
-	@for arch in $(ARCHES); do go run ./tools/build -goos linux -goarch $$arch -o dist/bk-linux-$$arch || exit 1; done
-	@for arm in $(ARMS); do go run ./tools/build -goos linux -goarch arm -goarm $$arm -o dist/bk-linux-armv$$arm || exit 1; done
+	@for arch in $(ARCHES); do go run ./tools/build -release -goos linux -goarch $$arch -o dist/bk-linux-$$arch || exit 1; done
+	@for arm in $(ARMS); do go run ./tools/build -release -goos linux -goarch arm -goarm $$arm -o dist/bk-linux-armv$$arm || exit 1; done
 release: version release-linux
 	mkdir -p release
 	@for arch in $(ARCHES) $(addprefix armv,$(ARMS)); do cp dist/bk-linux-$$arch dist/bk && tar -czf release/bk_linux_$$arch.tar.gz -C dist bk && rm dist/bk || exit 1; done

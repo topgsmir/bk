@@ -48,7 +48,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-/tmp}")" 2>/dev/null && pwd || ec
 # the ones least able to do anything else. The values below are the fallback for
 # a standalone `curl | bash`, where there is no go.mod to read and no source
 # build to do either.
-GO_VERSION="1.26.9"
+GO_VERSION="1.26.11"
 GO_MIN_MINOR=26
 if [[ -f "$SCRIPT_DIR/go.mod" ]]; then
   gomod_go="$(grep -m1 -E '^go[[:space:]]+[0-9]+\.[0-9]+' "$SCRIPT_DIR/go.mod" | awk '{print $2}' || true)"
@@ -150,8 +150,8 @@ helpers_validate() {
 helper_spec() {
   helper_tool="$1"; helper_arch="$2"; helper_extra=""
   case "$helper_tool/$helper_arch" in
-    naive/amd64) helper_sha=9d765620b90f7c60eb40c7c68b2f82537757cc52a8693dee7a00f8ba8b13dfd0; helper_arch=x64 ;;
-    naive/arm64) helper_sha=dfa99dc36dafa1ee7f97f48bde14e9ee96bc4011e5cc10c7881fa7883859a036 ;;
+    naive/amd64) helper_sha=80214dfea1767f6ecf63a3a79dc9f48b203460f51abc609357fff48dd5844c7d; helper_arch=x64 ;;
+    naive/arm64) helper_sha=8f4d917fa39a5d8cf1c17fc12ffd99ba84c015b62b43461d09cc074ca4114d8d ;;
     sing-box/amd64) helper_sha=a684484d7477d1437282ee411f4d131d0340aaad60a7868841ebd5d87dd8a0c6 ;;
     sing-box/arm64) helper_sha=b43a1fb1bda131c6653576741ce527eb2bdeab7c9308ca90ee8b972abb7e4a7f ;;
     xray/amd64) helper_sha=23cd9af937744d97776ee35ecad4972cf4b2109d1e0fe6be9930467608f7c8ae; helper_arch=64 ;;
@@ -160,7 +160,7 @@ helper_spec() {
   esac
   case "$helper_tool" in
     naive)
-      helper_version=v154.0.8037.49-4; helper_repo=klzgrad/naiveproxy
+      helper_version=v154.0.8037.49-5; helper_repo=klzgrad/naiveproxy
       helper_stem="naiveproxy-$helper_version-linux-$helper_arch"
       helper_asset="$helper_stem.tar.xz"; helper_member="$helper_stem/naive"; helper_kind=xz ;;
     sing-box)
@@ -388,12 +388,12 @@ install_binary_from_tar() {
 # worse, be quietly changed to skip the check. It fails loudly and says exactly
 # what to update instead. Values come from
 # https://go.dev/dl/?mode=json&include=all.
-GO_SHA_VERSION="1.26.9"
-GO_SHA256_amd64="42d158b4d8f7b61ac0a830567c940a86098fb7aac52e467a5ebec03ef5cc2f8d"
-GO_SHA256_arm64="4a97373d49fcacdcf3694fea368a500b00ee3e963974f3e7514132717632f052"
-GO_SHA256_386="dea88a548986e02d02f6f24f7ea8a886cd5d6e583419247955a140cd84a74d77"
-GO_SHA256_s390x="4cea4b77caedc8869a4f1f9301ec42b526e09020f72235d019acacd2c4441550"
-GO_SHA256_armv6l="4e7427224d6200800b8c8b9b05b2cb1868df0fb950f57843cf51b1060d91a0c8"
+GO_SHA_VERSION="1.26.11"
+GO_SHA256_amd64="9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec"
+GO_SHA256_arm64="6c2f29b458b5add0835f18b776f69c8881a6d88428f1484a6da55755e620757e"
+GO_SHA256_386="e1d145019e9fef787d1e1aaa089bfd0f211fcc75a47b83253b30355c4e30d64b"
+GO_SHA256_s390x="7d991c350ab49393c4c66e2ddb33c60e5c32bb1446d270afc810efcd275563ac"
+GO_SHA256_armv6l="257f2826168ae0eb763eff74d83227dcef0ab9ed16fbf32e21c2678c7e436db5"
 
 # go_arch maps this script's asset architecture onto the one Go names its
 # toolchain with.
@@ -513,7 +513,24 @@ build_from_source() {
   export GOPROXY="${GOPROXY:-https://proxy.golang.org|https://mirror-go.runflare.com|https://goproxy.cn|direct}"
   export GOSUMDB=off GOTOOLCHAIN=local
   info "Building from source (module proxy order: ${GOPROXY})."
-  CGO_ENABLED=0 "$GO_BIN" build -trimpath -ldflags "-s -w" -o "$BIN_PATH" .
+  # The PCK carrier captures with libpcap through cgo (see CONTRIBUTING.md). A
+  # source build links it when the headers are here — a libpcap built into
+  # LIBPCAP_PREFIX with scripts/build-libpcap.sh, or the distribution's
+  # libpcap-dev — and otherwise is CGO-free, which builds and runs everything
+  # except PCK. Release binaries are always linked with it.
+  local pcap_prefix="${LIBPCAP_PREFIX:-$HOME/.local/libpcap}"
+  if [[ -f "$pcap_prefix/include/pcap.h" ]] && command -v gcc >/dev/null 2>&1; then
+    info "Linking the static libpcap in ${pcap_prefix} (PCK carrier available)."
+    CGO_ENABLED=1 CGO_CFLAGS="-I$pcap_prefix/include" CGO_LDFLAGS="-L$pcap_prefix/lib -lpcap" \
+      "$GO_BIN" build -trimpath -tags netgo,osusergo -ldflags "-s -w" -o "$BIN_PATH" .
+  elif [[ -f /usr/include/pcap/pcap.h || -f /usr/include/pcap.h ]] && command -v gcc >/dev/null 2>&1; then
+    info "Linking the system libpcap (PCK carrier available)."
+    CGO_ENABLED=1 "$GO_BIN" build -trimpath -tags netgo,osusergo -ldflags "-s -w" -o "$BIN_PATH" .
+  else
+    warn "No libpcap headers here, so this build has NO PCK carrier (a pck tunnel will say so and not start)."
+    warn "Install libpcap-dev (or run scripts/build-libpcap.sh) and build again, or use a release binary."
+    CGO_ENABLED=0 "$GO_BIN" build -trimpath -ldflags "-s -w" -o "$BIN_PATH" .
+  fi
   echo "$INSTALL_DIR" > /etc/backpack/install_path
 }
 

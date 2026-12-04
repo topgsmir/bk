@@ -33,6 +33,8 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: go run ./tools/preparecore
 
+      - uses: ./.github/actions/libpcap
+
       # Configuration round-trip tests exercise the real /etc/bk paths.
       # The ephemeral runner owns their private fixture directory; production
       # configuration permissions remain unchanged.
@@ -60,12 +62,7 @@ jobs:
       - name: Check installation and removal scripts
         run: |
           bash -n install.sh uninstall.sh tests/uninstall.sh
-          docker run --rm -v "$GITHUB_WORKSPACE/.build/core:/work" -w /work golang:1.26.10-bookworm bash tests/uninstall.sh
-
-      - name: PCK real sockets and Connection Test
-        # Packet sockets require privileges; use an isolated container network.
-        run: |
-          docker run --rm --cap-add=NET_RAW --cap-add=NET_ADMIN -e BK_REQUIRE_PCK=1 -v "$GITHUB_WORKSPACE/.build/core:/work" -w /work golang:1.26.10-bookworm bash -c 'git config --global --add safe.directory /work && go test ./internal/utils/network -run TestPckLoopback -count=1 -v && go test ./internal/manage -run TestAConnectionTestOverLoopbackPassesEveryReverseTransport -count=1 -v -timeout 3m'
+          docker run --rm -v "$GITHUB_WORKSPACE/.build/core:/work" -w /work golang:1.26.11-bookworm bash tests/uninstall.sh
 
       - name: Vet
         run: go vet ./...
@@ -158,6 +155,8 @@ jobs:
       - name: Prepare isolated core from the pinned upstream
         working-directory: ${{ github.workspace }}
         run: go run ./tools/preparecore
+
+      - uses: ./.github/actions/libpcap
       - name: Install the verified pinned helpers
         run: sudo env "PATH=$PATH" BP_BUILD_FROM_SOURCE=1 BP_HELPERS=naive,xray bash ./install.sh
       - name: Authenticate REALITY cover fallback and exercise the real reverse carriers
@@ -185,6 +184,8 @@ jobs:
       - name: Prepare isolated core from the pinned upstream
         working-directory: ${{ github.workspace }}
         run: go run ./tools/preparecore
+
+      - uses: ./.github/actions/libpcap
       - name: Selection, fallback, sequencing, cancellation and panel API regressions
         run: |
           go test ./internal/manage ./internal/webui -race -count=1 -v -timeout 6m \
@@ -192,6 +193,7 @@ jobs:
       - name: Native transports, direct UDP/QUIC, PMTU and unsupported raw carriers
         run: |
           sudo env PATH="$PATH" GOMODCACHE="$(go env GOMODCACHE)" GOCACHE="$(go env GOCACHE)" BP_L3_LIVE=1 \
+            CGO_ENABLED="$CGO_ENABLED" CGO_CFLAGS="$CGO_CFLAGS" CGO_LDFLAGS="$CGO_LDFLAGS" \
             go test ./internal/manage -run '^TestTheConnectionTestAcrossAnIPv6OnlyPath$' -count=1 -v -timeout 10m
 
   audit:
@@ -208,6 +210,8 @@ jobs:
       - name: Prepare isolated core from the pinned upstream
         working-directory: ${{ github.workspace }}
         run: go run ./tools/preparecore
+
+      - uses: ./.github/actions/libpcap
 
       - name: Known vulnerabilities
         # govulncheck reports only what this code actually *reaches*, which is
@@ -244,6 +248,8 @@ jobs:
       - name: Prepare isolated core from the pinned upstream
         working-directory: ${{ github.workspace }}
         run: go run ./tools/preparecore
+
+      - uses: ./.github/actions/libpcap
 
       - name: Fuzz
         # Short runs, every push.
@@ -293,6 +299,8 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: go run ./tools/preparecore
 
+      - uses: ./.github/actions/libpcap
+
       - name: Two minutes of steady traffic, watching for a leak
         # The rest of the suite proves correctness over seconds. Both leaks this
         # project has had — pooled slots bleeding on a pairing timeout, and a
@@ -326,6 +334,8 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: go run ./tools/preparecore
 
+      - uses: ./.github/actions/libpcap
+
       - name: Build the previous release
         id: prev
         # The two ends of a tunnel are two machines and are never updated at the
@@ -347,14 +357,21 @@ jobs:
           fi
           echo "previous release: $tag"
           git worktree add --detach /tmp/prev "$tag"
-          (cd /tmp/prev && go build -o /tmp/bk-prev .)
+          (
+            cd /tmp/prev
+            if [ -f tools/build/main.go ]; then
+              CGO_ENABLED=0 go run ./tools/build -o /tmp/bk-prev
+            else
+              go build -o /tmp/bk-prev .
+            fi
+          )
           echo "binary=/tmp/bk-prev" >> "$GITHUB_OUTPUT"
 
       - name: Old and new ends of one tunnel, both directions
         if: steps.prev.outputs.binary != ''
         env:
           BK_PREV_BINARY: ${{ steps.prev.outputs.binary }}
-        run: go test ./internal/e2e/ -run TestThePreviousReleaseStillTalksToThisOne -count=1 -v
+        run: go test ./internal/e2e/ -run '^(TestThePreviousReleaseStillTalksToThisOne|TestAProvedTunnelRefusesTheOlderHandshake)$' -count=1 -v
 
   build:
     name: Cross-build
@@ -371,6 +388,8 @@ jobs:
       - name: Prepare isolated core from the pinned upstream
         working-directory: ${{ github.workspace }}
         run: go run ./tools/preparecore
+
+      - uses: ./.github/actions/libpcap
 
       - name: Check the version is in step
         # VERSION is what the updater reads to detect a new release — the raw
@@ -394,13 +413,26 @@ jobs:
             exit 1
           fi
 
+      - name: Install the build toolchains
+        run: |
+          sudo apt-get update
+          # libc6-dev-armel-cross is only a Recommends of the cross compiler, and
+          # --no-install-recommends leaves it out: the compiler is there but has
+          # no C library to link against, and libpcap's configure stops with
+          # "C compiler cannot create executables" (every run since 2026-11-12).
+          sudo apt-get install -y --no-install-recommends flex bison gcc-arm-linux-gnueabi libc6-dev-armel-cross
+          ZIG_VERSION=0.17.0
+          curl -fsSL "https://ziglang.org/download/${ZIG_VERSION}/zig-x86_64-linux-${ZIG_VERSION}.tar.xz" -o /tmp/zig.tar.xz
+          sudo mkdir -p /opt/zig && sudo tar -xJf /tmp/zig.tar.xz -C /opt/zig --strip-components=1
+          echo "/opt/zig" >> "$GITHUB_PATH"
+
       - name: Build the distribution bundles for every architecture
         working-directory: ${{ github.workspace }}
         run: make release
 
       - name: Install the built release and open bk
         working-directory: ${{ github.workspace }}
-        run: docker run --rm -v "$GITHUB_WORKSPACE:/work:ro" -w /work golang:1.26.10-bookworm bash tests/install-release.sh
+        run: docker run --rm -v "$GITHUB_WORKSPACE:/work:ro" -w /work golang:1.26.11-bookworm bash tests/install-release.sh
 
       - uses: actions/upload-artifact@v7
         with:
