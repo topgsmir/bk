@@ -3,6 +3,7 @@
 ## v2.0.0 — Sync BackPack v2.0.0 (2026-12-04)
 
 - Update the independent BackPack core to v2.0.0, including authenticated reverse transport negotiation and direct GRE.
+- Update the core's Gorilla WebSocket dependency to the version that fixes GO-2026-6278.
 - Direct PCK now forwards ports using the upstream paqet engine. Upgrade both endpoints together and review the upstream migration notes. Legacy direct UDP/QUIC configurations require a carrier change on both ends.
 - Keep Package 2/3 and the existing signed bk bundle format. Release builds link the new direct PCK core statically.
 
